@@ -23,22 +23,31 @@ migrate-down:
 migrate-status:
 	goose -dir $(MIGRATIONS_DIR) postgres "$(DATABASE_URL)" status
 
+# ---- REST API ----
+API_DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/trans-pulse_api?sslmode=disable
+API_TEST_DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/trans-pulse_api_test?sslmode=disable
 
+.PHONY: api-migrate api-run api-test create-admin mongo-up sql-check
 
-gen-dev:
-	LAB3_DATABASE_URL="$(DATABASE_URL)" go run ./cmd/gen --mode dev --seed 42
+api-migrate:
+	goose -dir ./migrations postgres "$(API_DATABASE_URL)" up
 
-gen-load:
-	LAB3_DATABASE_URL="$(DATABASE_URL)" go run ./cmd/gen --mode load --seed 42
+# Переменные (DATABASE_URL, JWT_SECRET, ...) берутся из .env (шаблон: .env.example)
+api-run:
+	set -a; . ./.env; set +a; go run ./cmd/api
 
-lab3-stats:
-	psql "$(DATABASE_URL)" -f lab3/sql/stats.sql
+# MongoDB для документной части (пароль из .env)
+mongo-up:
+	set -a; . ./.env; set +a; docker compose -f docker-compose.mongo.yml up -d
 
-lab3-race:
-	LAB3_DATABASE_URL="$(DATABASE_URL)" go run ./cmd/lab3 race
+# Интеграционные тесты идут против API_TEST_DATABASE_URL (PostgreSQL) и API_TEST_MONGO_URI (MongoDB); без них они пропускаются
+api-test:
+	set -a; . ./.env; set +a; API_TEST_DATABASE_URL="$(API_TEST_DATABASE_URL)" API_TEST_MONGO_URI="$$MONGO_URI" go test -count=1 ./internal/...
 
-lab3-deadlock:
-	LAB3_DATABASE_URL="$(DATABASE_URL)" go run ./cmd/lab3 deadlock
+# Автопроверка SQL-каталога на тестовых данных (лаб. работа 5)
+sql-check:
+	bash lab5/sql/check.sh
 
-lab3-loadbench:
-	LAB3_DATABASE_URL="$(DATABASE_URL)" go run ./cmd/lab3 loadbench
+# make create-admin LOGIN=boss ADMIN_PASSWORD='длинный-пароль'
+create-admin:
+	DATABASE_URL="$(API_DATABASE_URL)" ADMIN_PASSWORD="$(ADMIN_PASSWORD)" go run ./cmd/createadmin -login "$(LOGIN)"
