@@ -1,5 +1,7 @@
 DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/trans-pulse_db?sslmode=disable
-MIGRATIONS_DIR=./migrations	
+MIGRATIONS_DIR=./migrations
+LOGIN=boss
+ADMIN_PASSWORD=7PvD+u58cSYzQKbIHW3wHw==
 
 .PHONY: test test-db migration-test migration-up migration-down
 

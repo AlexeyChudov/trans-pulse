@@ -1,0 +1,132 @@
+Подключено к MongoDB (узел: 127.0.0.1:27018)
+
+========== ЧАСТЬ 1: АНАЛИЗ И ОПТИМИЗАЦИЯ ЗАПРОСОВ ==========
+
+--- Запрос 1: Открытые карточки инцидентов автобуса №42 ---
+Фильтр: {vehicle_id: 42, status: "OPEN"}
+
+[ДО оптимизации — без индекса]
+  План: COLLSCAN
+  Запусков: 7 | Медиана executionTimeMillis: 47 мс | Медиана клиента: 51.10 мс
+  totalDocsExamined: 25000 | totalKeysExamined: 0 | nReturned: 44
+
+Создаём составной индекс {vehicle_id: 1, status: 1}:
+  Обоснование: оба поля участвуют в точном сравнении (equality);
+  vehicle_id имеет ~200 уникальных значений, status — только 2 (OPEN/CLOSED),
+  поэтому более селективный vehicle_id идёт первым.
+
+[ПОСЛЕ оптимизации — с индексом {vehicle_id: 1, status: 1}]
+  План: FETCH -> IXSCAN (index: vehicle_id_1_status_1)
+  Запусков: 7 | Медиана executionTimeMillis: 0 мс | Медиана клиента: 3.65 мс
+  totalDocsExamined: 44 | totalKeysExamined: 44 | nReturned: 44
+
+  === Сравнение: Запрос 1 (incident_cases) (медиана по 7 запускам) ===
+  Метрика                                 ДО           ПОСЛЕ
+  План                              COLLSCAN FETCH -> IXSCAN
+  executionTimeMillis (мс)                47               0
+  Время клиента (мс)                   51.10            3.65
+  totalDocsExamined                    25000              44
+  totalKeysExamined                        0              44
+  nReturned                               44              44
+  Ускорение (по клиенту): 14.0x
+
+--- Запрос 2: Корзины телеметрии автобуса №10 за 48 часов ---
+Фильтр: {vehicle_id: 10, hour: {$gte: 2026-10-02T00:00Z, $lt: 2026-10-04T00:00Z}}
+
+[ДО оптимизации — без индекса]
+  План: COLLSCAN
+  Запусков: 7 | Медиана executionTimeMillis: 50 мс | Медиана клиента: 54.53 мс
+  totalDocsExamined: 30000 | totalKeysExamined: 0 | nReturned: 48
+
+Создаём уникальный составной индекс {vehicle_id: 1, hour: 1}:
+  Обоснование (правило ESR): vehicle_id проверяется на равенство (Equality) и
+  идёт первым, hour — диапазон (Range) и идёт вторым; уникальность также
+  гарантирует ровно один документ-корзину на автобус в час.
+
+[ПОСЛЕ оптимизации — с индексом {vehicle_id: 1, hour: 1} unique]
+  План: FETCH -> IXSCAN (index: vehicle_id_1_hour_1)
+  Запусков: 7 | Медиана executionTimeMillis: 0 мс | Медиана клиента: 7.16 мс
+  totalDocsExamined: 48 | totalKeysExamined: 48 | nReturned: 48
+
+  === Сравнение: Запрос 2 (telemetry_buckets) (медиана по 7 запускам) ===
+  Метрика                                 ДО           ПОСЛЕ
+  План                              COLLSCAN FETCH -> IXSCAN
+  executionTimeMillis (мс)                50               0
+  Время клиента (мс)                   54.53            7.16
+  totalDocsExamined                    30000              48
+  totalKeysExamined                        0              48
+  nReturned                               48              48
+  Ускорение (по клиенту): 7.6x
+
+========== ЧАСТЬ 2: BULK-ОПЕРАЦИИ ==========
+Сценарий: пакетная загрузка новых карточек инцидентов и добавление тега существующим.
+Типы операций: InsertOneModel + UpdateOneModel.
+Режим: UNORDERED (ordered=false).
+Обоснование: операции над разными карточками независимы; при ordered=false MongoDB
+может выполнять их параллельно и при ошибке в одном документе не прерывает остальные.
+Обработка частичных ошибок (ожидаемый дубликат _id=100001):
+  Операция #2: код 11000 — E11000 duplicate key error collection: trans_pulse.incident_cases index: _id_ dup key: { _id: 100001 }
+Итог пакетной операции (часть успешна): inserted=2, matched=3, modified=3
+Тестовые данные bulk очищены.
+
+========== ЧАСТЬ 3: ТРАНЗАКЦИИ ==========
+Сценарий: закрытие инцидента (incident_cases + trip_journals).
+  Шаг 1: перевести карточку в incident_cases из OPEN в CLOSED.
+  Шаг 2: добавить запись о закрытии в журнал рейса trip_journals.
+Обе коллекции должны измениться атомарно: частичное состояние недопустимо.
+
+--- 3a) Успешное завершение транзакции ---
+  Коммит успешен: incident_cases.status=CLOSED, событий в trip_journals=2
+
+--- 3b) Откат транзакции (шаг 1 прошёл, шаг 2 упал) ---
+  Транзакция завершилась с ошибкой (ожидаемо): журнал рейса 99001 не найден
+  Проверка после отката: incident_cases.status=OPEN (ожидалось OPEN)
+
+--- 3c) Обработка временной ошибки (WriteConflict -> TransientTransactionError) ---
+  Попытка #1 не удалась (TransientTransactionError=true): (WriteConflict) Caused by :: Write conflict during plan execution and yielding is disabled. :: Please retry your operation or multi-document transaction.
+  Попытка #2 завершилась успешно!
+  Итог после автоповтора (2 попытки): status=CLOSED, tags=[test tx1-lock]
+
+========== ЧАСТЬ 4: READ/WRITE CONCERN И READ PREFERENCE ==========
+Выбранные настройки для сценариев проекта trans-pulse:
+  1) Транзакции (закрытие инцидента + журнал):
+     - readConcern: snapshot       (согласованный снимок на момент начала tx)
+     - writeConcern: majority      (запись не потеряется при падении primary)
+     - readPreference: primary     (транзакции в MongoDB работают через primary)
+  2) Поток телеметрии (telemetry_buckets):
+     - writeConcern: w=1           (минимальная задержка для частых GPS-точек)
+  3) Аналитика и дашборды:
+     - readConcern: majority       (читаем только подтверждённые большинством данные)
+     - readPreference: secondaryPreferred (разгрузка primary, чтение работает при его отказе)
+  Проверка readConcern=majority: открытых инцидентов = 10012
+
+========== ЧАСТЬ 5: СРАВНЕНИЕ ORDERED И UNORDERED BULK ==========
+--- 5a) Поведение при ошибке в середине пакета (100 операций, ошибка на #49) ---
+  ordered=true : inserted=49, ошибок=1 (остановился на ошибке #49, остальные 50 не выполнены)
+  ordered=false: inserted=99, ошибок=1 (пропустил ошибку и выполнил все 99 корректных)
+
+--- 5b) Скорость смешанного пакета (400 чередующихся InsertOne/UpdateOne, медиана по 5 запускам) ---
+  ordered=true  (медиана): 2065.34 мс (вынужден слать команды по одной при смене типа операции)
+  ordered=false (медиана): 167.83 мс (драйвер группирует операции по типу в минимум батчей)
+  Ускорение unordered: 12.3x
+
+========== ЧАСТЬ 6: ВЛИЯНИЕ ИНДЕКСОВ НА ЗАПИСЬ И РАЗМЕР ХРАНЕНИЯ ==========
+Вставка 20000 документов (медиана из 5 прогонов):
+  Метрика                            Без доп.инд.(1) С индексами(5)
+  Время вставки (мс)                        1554.16        2577.96
+  Скорость (док/сек)                          12869           7758
+  Данные без сжатия, size (КБ)                 6071           6071
+  Данные на диске, storageSize (КБ)            1584           1584
+  Индексы, totalIndexSize (КБ)                  560           3004
+  Всего на диске, totalSize (КБ)               2144           4588
+
+  Замедление вставки с 4 вторичными индексами: 1.66x (+66% к времени записи)
+  Размер индексов вырос в 5.4x (с 560 КБ до 3004 КБ, 65.5% от всего места на диске).
+  Размеры отдельных индексов (КБ):
+    _id_                      560 КБ
+    route_id_1_created_at_-1  608 КБ
+    tags_1                    812 КБ
+    trip_id_1                 508 КБ
+    vehicle_id_1_status_1     516 КБ
+
+========== ВСЕ ЗАДАНИЯ ВЫПОЛНЕНЫ ==========

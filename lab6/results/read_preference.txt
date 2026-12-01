@@ -1,0 +1,17 @@
+=== Тест Read Preference ===
+Текущий primary: mongo1:27017 (tp_mongo1), secondary: mongo2:27017 (tp_mongo2)
+
+--- 1. Чтение с readPreference=primary (readConcern=majority) ---
+primary + majority: документов: 25000
+
+--- 2. Чтение с readPreference=secondaryPreferred (readConcern=majority) ---
+secondaryPreferred + majority: документов: 25000
+
+--- 3. Временно останавливаем primary (tp_mongo1) ---
+
+--- 4. Чтение с secondaryPreferred (работает даже при потере primary!) ---
+secondaryPreferred без primary: прочитано документов: 25000
+
+--- 5. Возвращаем tp_mongo1 ---
+
+=== Тест Read Preference завершён ===

@@ -1,0 +1,31 @@
+=== 1. Текущий статус Replica Set ===
+mongo1:27017 → SECONDARY
+mongo2:27017 → SECONDARY
+mongo3:27017 → PRIMARY
+
+=== 2. Останавливаем текущий primary (mongo3:27017 / tp_mongo3) ===
+tp_mongo3 остановлен.
+
+=== 3. Ждём выбора нового primary (до 30 секунд)... ===
+Новый primary выбран за 1с: mongo1:27017
+
+=== 4. Статус Replica Set после отказа ===
+mongo1:27017 → PRIMARY
+mongo2:27017 → SECONDARY
+mongo3:27017 → (not reachable/healthy)
+
+=== 5. Проверяем запись на новом primary (tp_mongo1) ===
+Запись с writeConcern: majority успешна на новом primary!
+Документ: {"_id":"6b0ea4a51a2e5e5e342a2d32","test":"after_failover","ts":"2026-12-01T10:42:45.770Z"}
+true
+
+=== 6. Возвращаем остановленный узел (tp_mongo3) ===
+tp_mongo3 запущен. Ждём возвращения в строй (до 30 сек)...
+Все 3 узла в строю (через 2с).
+
+=== 7. Финальный статус Replica Set ===
+mongo1:27017 → PRIMARY
+mongo2:27017 → SECONDARY
+mongo3:27017 → SECONDARY
+
+=== Демонстрация отказоустойчивости завершена ===
