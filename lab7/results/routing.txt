@@ -1,0 +1,10 @@
+Версия MongoDB: 7.0.48
+Shard key: {"vehicle_id":1,"hour":1}
+Диапазоны чанков:
+{"min":{"vehicle_id":{"$minKey":1},"hour":{"$minKey":1}},"max":{"vehicle_id":101,"hour":{"$minKey":1}},"shard":"shardA"}
+{"min":{"vehicle_id":101,"hour":{"$minKey":1}},"max":{"vehicle_id":{"$maxKey":1},"hour":{"$maxKey":1}},"shard":"shardB"}
+Документы по шардам:
+{"shard":"shardA","documents":15000}
+{"shard":"shardB","documents":15000}
+{"query":"targeted","filter":{"vehicle_id":42,"hour":{"$date":"2026-10-02T12:00:00Z"}},"stage":"SINGLE_SHARD","shards":["shardA"],"returned":1,"keys_examined":1,"documents_examined":1}
+{"query":"scatter-gather","filter":{"hour":{"$date":"2026-10-02T12:00:00Z"}},"stage":"SHARD_MERGE","shards":["shardA","shardB"],"returned":200,"keys_examined":200,"documents_examined":200}
