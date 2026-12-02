@@ -24,7 +24,7 @@ type storageStatsDoc struct {
 	} `bson:"storageStats"`
 }
 
-func indexWriteAndStorageImpact(ctx context.Context, db *mongo.Database) {
+func indexWriteAndStorageImpact(ctx context.Context, db *mongo.Database, adminClient *mongo.Client) {
 	coll := db.Collection("index_impact_test")
 	_ = coll.Drop(ctx)
 
@@ -87,8 +87,12 @@ func indexWriteAndStorageImpact(ctx context.Context, db *mongo.Database) {
 		sort.Float64s(times)
 
 		// Сбрасываем страницы WiredTiger на диск, чтобы $collStats показал реальный размер хранения
-		if err := db.Client().Database("admin").RunCommand(ctx, bson.D{{Key: "fsync", Value: 1}}).Err(); err != nil {
-			log.Fatal("fsync:", err)
+		fsyncClient := db.Client()
+		if adminClient != nil {
+			fsyncClient = adminClient
+		}
+		if err := fsyncClient.Database("admin").RunCommand(ctx, bson.D{{Key: "fsync", Value: 1}}).Err(); err != nil {
+			log.Printf("  предупреждение: fsync пропущен (%v)", err)
 		}
 
 		cur, err := coll.Aggregate(ctx, mongo.Pipeline{
