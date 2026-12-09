@@ -9,4 +9,5 @@ var (
 	ErrInvalidInput = errors.New("некорректные данные")
 	ErrUnauthorized = errors.New("требуется авторизация")
 	ErrForbidden    = errors.New("недостаточно прав")
+	ErrUnavailable  = errors.New("сервис временно недоступен")
 )

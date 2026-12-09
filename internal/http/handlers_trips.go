@@ -78,5 +78,8 @@ func (a *api) tripAction(w http.ResponseWriter, r *http.Request, action func(con
 		a.fail(w, r, err)
 		return
 	}
+	if a.Analytics != nil {
+		a.Analytics.InvalidateRouteDelays(r.Context())
+	}
 	writeJSON(w, http.StatusOK, toTrip(t))
 }

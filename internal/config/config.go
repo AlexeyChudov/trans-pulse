@@ -21,6 +21,7 @@ type Config struct {
 	HTTPAddr    string
 	MongoURI    string
 	MongoDB     string
+	RedisURL    string
 }
 
 // Load читает настройки через getenv (os.Getenv в приложении, словарь в тестах).
@@ -31,6 +32,7 @@ func Load(getenv func(string) string) (Config, error) {
 		HTTPAddr:    getenv("HTTP_ADDR"),
 		MongoURI:    getenv("MONGO_URI"),
 		MongoDB:     getenv("MONGO_DB"),
+		RedisURL:    getenv("REDIS_URL"),
 		JWTTTL:      defaultJWTTTL,
 	}
 	if cfg.HTTPAddr == "" {
@@ -38,6 +40,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.MongoDB == "" {
 		cfg.MongoDB = defaultMongoDB
+	}
+	if cfg.RedisURL == "" {
+		cfg.RedisURL = "redis://localhost:6379/0"
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("config: не задана переменная DATABASE_URL")

@@ -49,6 +49,9 @@ func NewRouter(d Deps) http.Handler {
 			// диспетчер и администратор
 			r.Group(func(r chi.Router) {
 				r.Use(a.requireRole(domain.RoleDispatcher, domain.RoleAdmin))
+				r.Get("/analytics/route-delays", a.routeDelays)
+				r.Get("/vehicles/nearby", a.nearbyVehicles)
+				r.Post("/vehicles/{id}/position", a.saveVehiclePosition)
 				r.Get("/vehicles", a.listVehicles)
 				r.Get("/trips", a.listTrips)
 				r.Get("/trips/{id}", a.getTrip)

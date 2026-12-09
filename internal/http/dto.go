@@ -27,6 +27,11 @@ type vehicleRequest struct {
 type vehicleStatusRequest struct {
 	Status string `json:"status"`
 }
+type vehiclePositionRequest struct {
+	Latitude  float64   `json:"latitude"`
+	Longitude float64   `json:"longitude"`
+	Timestamp time.Time `json:"ts"`
+}
 
 type tripRequest struct {
 	RouteID      int64     `json:"route_id"`

@@ -16,6 +16,7 @@ import (
 	"github.com/AlexeyChudov/trans-pulse/internal/jwt"
 	mongorepo "github.com/AlexeyChudov/trans-pulse/internal/repository/mongo"
 	"github.com/AlexeyChudov/trans-pulse/internal/repository/postgres"
+	redisrepo "github.com/AlexeyChudov/trans-pulse/internal/repository/redis"
 	"github.com/AlexeyChudov/trans-pulse/internal/service"
 )
 
@@ -40,6 +41,11 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	redisClient, err := redisrepo.New(cfg.RedisURL)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = redisClient.Close() }()
 
 	mongoClient, err := mongorepo.Connect(ctx, cfg.MongoURI)
 	if err != nil {
@@ -71,6 +77,8 @@ func run(log *slog.Logger) error {
 		Journals:  service.NewJournalService(mongorepo.NewJournalRepository(mongoDB), trips, nil),
 		Cases:     service.NewCaseService(mongorepo.NewCaseRepository(mongoDB), incidents, trips, nil),
 		Geo:       service.NewGeoService(mongorepo.NewStopPointRepository(mongoDB), mongorepo.NewRouteProfileRepository(mongoDB), routes),
+		Analytics: service.NewCachedAnalytics(postgres.NewAnalyticsRepository(pool), redisClient),
+		Live:      redisClient,
 		Tokens:    tokens,
 		Logger:    log,
 	})

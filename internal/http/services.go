@@ -79,6 +79,16 @@ type GeoService interface {
 	DeleteRouteProfile(ctx context.Context, routeID int64) error
 }
 
+type AnalyticsService interface {
+	RouteDelays(ctx context.Context) ([]domain.RouteDelayStat, string, error)
+	InvalidateRouteDelays(ctx context.Context)
+}
+
+type LiveService interface {
+	SavePosition(ctx context.Context, p domain.VehiclePosition) error
+	Nearby(ctx context.Context, lat, lon, radiusM float64, limit int) ([]domain.NearbyVehicle, error)
+}
+
 // TokenParser проверяет токен доступа (реализует internal/jwt.Manager).
 type TokenParser interface {
 	Parse(token string) (jwt.Claims, error)
@@ -94,6 +104,8 @@ type Deps struct {
 	Journals  JournalService
 	Cases     CaseService
 	Geo       GeoService
+	Analytics AnalyticsService
+	Live      LiveService
 	Tokens    TokenParser
 	Logger    *slog.Logger
 }
