@@ -95,7 +95,7 @@ func main() {
 	defer conn.Close(ctx)
 
 	log.Printf("очистка таблиц в %s", conn.Config().Database)
-	if _, err := conn.Exec(ctx, `TRUNCATE incidents, trips, users, vehicles, route_stops, stops, routes RESTART IDENTITY`); err != nil {
+	if _, err := conn.Exec(ctx, `TRUNCATE incidents, trips, users, vehicles, route_stops, stops, routes RESTART IDENTITY CASCADE`); err != nil {
 		log.Fatal(err)
 	}
 
@@ -109,6 +109,9 @@ func main() {
 	copyTo(ctx, conn, "users", []string{"login", "password_hash", "role", "created_at"}, users)
 	copyTo(ctx, conn, "trips", []string{"route_id", "vehicle_id", "planned_start", "planned_end", "actual_start", "actual_end", "status", "created_at"}, &tripSrc{t: trips})
 	copyTo(ctx, conn, "incidents", []string{"trip_id", "type", "status", "description", "created_at", "resolved_at", "resolved_by_user_id"}, &incSrc{t: incidents})
+	if _, err := conn.Exec(ctx, `INSERT INTO users(login,password_hash,role,is_active) VALUES ('system-monitor','disabled','DISPATCHER',false) ON CONFLICT(login) DO NOTHING`); err != nil {
+		log.Fatal(err)
+	}
 	log.Printf("загрузка COPY: %v", time.Since(loadStart).Round(time.Millisecond))
 
 	if _, err := conn.Exec(ctx, `ANALYZE`); err != nil {

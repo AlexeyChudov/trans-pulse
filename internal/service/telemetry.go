@@ -17,9 +17,14 @@ const (
 )
 
 type TelemetryService struct {
-	repo     domain.TelemetryRepository
-	vehicles domain.VehicleRepository
-	now      func() time.Time
+	freshness time.Duration
+	repo      domain.TelemetryRepository
+	vehicles  domain.VehicleRepository
+	now       func() time.Time
+	live      interface {
+		SavePosition(context.Context, domain.VehiclePosition) error
+	}
+	observe func(context.Context, domain.TelemetryPoint) error
 }
 
 func NewTelemetryService(repo domain.TelemetryRepository, vehicles domain.VehicleRepository, now func() time.Time) *TelemetryService {
@@ -46,7 +51,20 @@ func (s *TelemetryService) Record(ctx context.Context, p domain.TelemetryPoint) 
 	} else if err != nil {
 		return err
 	}
-	return s.repo.Append(ctx, p)
+	if err := s.repo.Append(ctx, p); err != nil {
+		return err
+	}
+	if s.observe != nil {
+		if err := s.observe(ctx, p); err != nil {
+			return err
+		}
+	}
+	if s.live != nil && !p.Timestamp.Before(s.now().Add(-s.freshness)) && p.Latitude >= -85.05112878 && p.Latitude <= 85.05112878 {
+		if err := s.live.SavePosition(ctx, domain.VehiclePosition{VehicleID: p.VehicleID, Latitude: p.Latitude, Longitude: p.Longitude, UpdatedAt: p.Timestamp}); err != nil {
+			return errors.Join(domain.ErrUnavailable, errors.New("история сохранена, оперативная позиция недоступна"))
+		}
+	}
+	return nil
 }
 
 // History возвращает историю движения автобуса за период (не более суток).
@@ -67,4 +85,13 @@ func (s *TelemetryService) History(ctx context.Context, vehicleID int64, from, t
 		limit = maxHistoryRows
 	}
 	return s.repo.History(ctx, vehicleID, from, to, limit)
+}
+
+func (s *TelemetryService) WithMonitoring(live interface {
+	SavePosition(context.Context, domain.VehiclePosition) error
+}, observe func(context.Context, domain.TelemetryPoint) error, freshness time.Duration) *TelemetryService {
+	s.freshness = freshness
+	s.live = live
+	s.observe = observe
+	return s
 }

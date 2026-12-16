@@ -32,19 +32,33 @@ func (a *api) saveVehiclePosition(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	if a.ValidateVehicle != nil {
+		if e := a.ValidateVehicle(r.Context(), id); e != nil {
+			a.fail(w, r, e)
+			return
+		}
+	}
 	var req vehiclePositionRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	if req.Latitude < -90 || req.Latitude > 90 || req.Longitude < -180 || req.Longitude > 180 {
+	if req.Latitude == nil || req.Longitude == nil {
+		a.fail(w, r, domain.ErrInvalidInput)
+		return
+	}
+	if *req.Latitude < -85.05112878 || *req.Latitude > 85.05112878 || *req.Longitude < -180 || *req.Longitude > 180 {
 		a.fail(w, r, invalidInput("координаты вне допустимого диапазона"))
 		return
 	}
 	if req.Timestamp.IsZero() {
 		req.Timestamp = time.Now().UTC()
 	}
-	p := domain.VehiclePosition{VehicleID: id, Latitude: req.Latitude, Longitude: req.Longitude, UpdatedAt: req.Timestamp}
+	if req.Timestamp.After(time.Now().Add(time.Minute)) || req.Timestamp.Before(time.Now().Add(-30*time.Second)) {
+		a.fail(w, r, invalidInput("неактуальная позиция"))
+		return
+	}
+	p := domain.VehiclePosition{VehicleID: id, Latitude: *req.Latitude, Longitude: *req.Longitude, UpdatedAt: req.Timestamp}
 	if err := a.Live.SavePosition(r.Context(), p); err != nil {
 		a.fail(w, r, fmt.Errorf("%w: redis", domain.ErrUnavailable))
 		return
@@ -70,6 +84,10 @@ func (a *api) nearbyVehicles(w http.ResponseWriter, r *http.Request) {
 	radius, err := queryFloatRequired(r, "radius_m")
 	if err != nil {
 		a.fail(w, r, err)
+		return
+	}
+	if lat < -85.05112878 || lat > 85.05112878 || lon < -180 || lon > 180 {
+		a.fail(w, r, invalidInput("координаты GEO вне диапазона"))
 		return
 	}
 	if radius <= 0 || radius > 50000 {

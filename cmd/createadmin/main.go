@@ -38,6 +38,12 @@ func run() error {
 	defer pool.Close()
 
 	// Токены этой команде не нужны: пользователь только создаётся.
+	if existing, e := postgres.NewUserRepository(pool).GetByLogin(ctx, *login); e == nil {
+		if existing.Role != domain.RoleAdmin {
+			return errors.New("login occupied by non-admin")
+		}
+		return nil
+	}
 	auth := service.NewAuthService(postgres.NewUserRepository(pool), nil)
 	u, err := auth.CreateUser(ctx, *login, password, domain.RoleAdmin)
 	if err != nil {

@@ -4,10 +4,12 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/AlexeyChudov/trans-pulse/internal/domain"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -67,13 +69,77 @@ func run(log *slog.Logger) error {
 	vehicles := postgres.NewVehicleRepository(pool)
 	trips := postgres.NewTripRepository(pool)
 	incidents := postgres.NewIncidentRepository(pool)
+	seconds := func(key string, fallback int) time.Duration {
+		v, e := strconv.Atoi(os.Getenv(key))
+		if e != nil || v <= 0 {
+			v = fallback
+		}
+		return time.Duration(v) * time.Second
+	}
+	age := seconds("TELEMETRY_SECONDS", 30)
+	monitor := postgres.NewMonitor(pool, seconds("DELAY_SECONDS", 300), age)
+	telemetry := mongorepo.NewTelemetryRepository(mongoDB)
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				c, cancel := context.WithTimeout(ctx, 4*time.Second)
+				if e := monitor.Check(c); e != nil {
+					log.Error("monitor", "error", e)
+				}
+				cancel()
+			}
+		}
+	}()
 	handler := httpapi.NewRouter(httpapi.Deps{
+		MongoReport:     telemetry.Daily,
+		ValidateVehicle: func(c context.Context, id int64) error { _, e := vehicles.Get(c, id); return e },
+		SaveStop:        routes.SaveStop, SaveRouteStops: routes.SaveRouteStops,
+		RouteState: func(c context.Context, id int64) (any, error) {
+			route, e := routes.Get(c, id)
+			if e != nil {
+				return nil, e
+			}
+			out := []map[string]any{}
+			for offset := 0; ; offset += 100 {
+				batch, e := trips.List(c, domain.TripFilter{RouteID: id, Status: domain.TripInProgress, Limit: 100, Offset: offset})
+				if e != nil {
+					return nil, e
+				}
+				for _, t := range batch {
+					pos, e := redisClient.Position(c, t.VehicleID)
+					available := e == nil
+					if pos != nil && time.Since(pos.UpdatedAt) > age {
+						pos = nil
+					}
+					issues, e := incidents.List(c, domain.IncidentFilter{TripID: t.ID, Status: domain.IncidentOpen, Limit: 10})
+					if e != nil {
+						return nil, e
+					}
+					delayed := false
+					for _, i := range issues {
+						if i.Type == "DELAY" {
+							delayed = true
+						}
+					}
+					out = append(out, map[string]any{"trip_id": t.ID, "vehicle_id": t.VehicleID, "position": pos, "position_store_available": available, "delayed": delayed})
+				}
+				if len(batch) < 100 {
+					break
+				}
+			}
+			return map[string]any{"route_id": route.ID, "vehicles": out}, nil
+		},
 		Auth:      service.NewAuthService(postgres.NewUserRepository(pool), tokens),
 		Routes:    service.NewRouteService(routes),
 		Vehicles:  service.NewVehicleService(vehicles),
 		Trips:     service.NewTripService(trips, routes, vehicles, nil),
 		Incidents: service.NewIncidentService(incidents, nil),
-		Telemetry: service.NewTelemetryService(mongorepo.NewTelemetryRepository(mongoDB), vehicles, nil),
+		Telemetry: service.NewTelemetryService(telemetry, vehicles, nil).WithMonitoring(redisClient, monitor.Observe, age),
 		Journals:  service.NewJournalService(mongorepo.NewJournalRepository(mongoDB), trips, nil),
 		Cases:     service.NewCaseService(mongorepo.NewCaseRepository(mongoDB), incidents, trips, nil),
 		Geo:       service.NewGeoService(mongorepo.NewStopPointRepository(mongoDB), mongorepo.NewRouteProfileRepository(mongoDB), routes),

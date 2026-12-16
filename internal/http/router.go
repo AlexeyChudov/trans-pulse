@@ -25,6 +25,21 @@ func NewRouter(d Deps) http.Handler {
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, a.recoverer, a.logRequests)
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Origin") == "http://localhost:8081" || r.Header.Get("Origin") == "http://127.0.0.1:8081" {
+				w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
+				w.Header().Set("Access-Control-Expose-Headers", "X-Cache-Source")
+			}
+			if r.Method == "OPTIONS" {
+				w.WriteHeader(204)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -36,6 +51,7 @@ func NewRouter(d Deps) http.Handler {
 		r.Get("/routes", a.listRoutes)
 		r.Get("/routes/{id}", a.getRoute)
 		r.Get("/routes/{id}/stops", a.routeStops)
+		r.Get("/routes/{id}/state", a.routeState)
 		r.Get("/stops", a.listStops)
 		r.Get("/stop-points/near", a.nearStopPoints)
 		r.Get("/stop-points/{id}", a.getStopPoint)
@@ -50,6 +66,7 @@ func NewRouter(d Deps) http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(a.requireRole(domain.RoleDispatcher, domain.RoleAdmin))
 				r.Get("/analytics/route-delays", a.routeDelays)
+				r.Get("/analytics/telemetry-daily", a.mongoReport)
 				r.Get("/vehicles/nearby", a.nearbyVehicles)
 				r.Post("/vehicles/{id}/position", a.saveVehiclePosition)
 				r.Get("/vehicles", a.listVehicles)
@@ -75,6 +92,9 @@ func NewRouter(d Deps) http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(a.requireRole(domain.RoleAdmin))
 				r.Post("/routes", a.createRoute)
+				r.Post("/stops", a.saveStop)
+				r.Put("/stops/{id}", a.saveStop)
+				r.Put("/routes/{id}/stops", a.saveRouteStops)
 				r.Put("/routes/{id}", a.updateRoute)
 				r.Delete("/routes/{id}", a.deleteRoute)
 				r.Post("/vehicles", a.createVehicle)

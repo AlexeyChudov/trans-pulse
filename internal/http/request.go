@@ -66,7 +66,7 @@ func queryFloatRequired(r *http.Request, name string) (float64, error) {
 		return 0, invalidInput("параметр %s обязателен", name)
 	}
 	v, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, invalidInput("параметр %s должен быть числом", name)
 	}
 	return v, nil

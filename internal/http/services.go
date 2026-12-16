@@ -95,6 +95,12 @@ type TokenParser interface {
 }
 
 type Deps struct {
+	ValidateVehicle func(context.Context, int64) error
+	SaveStop        func(context.Context, int64, string, float64, float64) (any, error)
+	SaveRouteStops  func(context.Context, int64, []int64) error
+	RouteState      func(context.Context, int64) (any, error)
+	MongoReport     func(context.Context) (any, error)
+
 	Auth      AuthService
 	Routes    RouteService
 	Vehicles  VehicleService

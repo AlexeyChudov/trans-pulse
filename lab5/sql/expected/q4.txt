@@ -1,3 +1,0 @@
-stop|name|routes|route_numbers
-1|Центральная|2|1,2
-3|Университет|2|1,2

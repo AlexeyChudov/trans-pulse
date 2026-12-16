@@ -1,91 +1,1069 @@
 openapi: 3.0.3
 info:
   title: Trans Pulse API
-  version: 1.0.0-lab8
-  description: API мониторинга транспорта. Все защищённые методы используют Bearer JWT.
+  version: 2.0.0-rgr
+  description: API мониторинга транспорта. Все защищённые методы используют Bearer
+    JWT.
 servers:
-  - url: http://localhost:8080/api/v1
+- url: http://localhost:8080/api/v1
 paths:
   /analytics/route-delays:
     get:
       summary: Отчёт по задержкам маршрутов (PostgreSQL + Redis cache-aside)
-      security: [{ bearerAuth: [] }]
+      security:
+      - bearerAuth: []
       responses:
-        '200': { description: Отчёт; заголовок X-Cache-Source равен cache или postgres }
-        '401': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
+        '200':
+          description: Отчёт; заголовок X-Cache-Source равен cache или postgres
+        '401':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /vehicles/{id}/position:
     post:
       summary: Записать последнюю координату транспорта атомарно в Redis
-      security: [{ bearerAuth: [] }]
-      parameters: [{ $ref: '#/components/parameters/VehicleID' }]
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/VehicleID'
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: '#/components/schemas/PositionInput' } } }
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PositionInput'
       responses:
-        '200': { description: Позиция сохранена }
-        '400': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
+        '200':
+          description: Позиция сохранена
+        '400':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /vehicles/nearby:
     get:
       summary: Найти транспорт рядом с координатой в Redis GEO
-      security: [{ bearerAuth: [] }]
+      security:
+      - bearerAuth: []
       parameters:
-        - { name: lat, in: query, required: true, schema: { type: number, format: double } }
-        - { name: lon, in: query, required: true, schema: { type: number, format: double } }
-        - { name: radius_m, in: query, required: true, schema: { type: number, minimum: 1, maximum: 50000 } }
-        - { name: limit, in: query, schema: { type: integer, default: 20, minimum: 1, maximum: 100 } }
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+          format: double
+      - name: lon
+        in: query
+        required: true
+        schema:
+          type: number
+          format: double
+      - name: radius_m
+        in: query
+        required: true
+        schema:
+          type: number
+          minimum: 1
+          maximum: 50000
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
       responses:
-        '200': { description: Список ближайших позиций }
-        '400': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
+        '200':
+          description: Список ближайших позиций
+        '400':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /trips/{id}/start:
     post:
       summary: Начать рейс и инвалидировать отчёт
-      security: [{ bearerAuth: [] }]
-      parameters: [{ $ref: '#/components/parameters/TripID' }]
-      responses: { '200': { description: Рейс начат }, '409': { $ref: '#/components/responses/Error' } }
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/TripID'
+      responses:
+        '200':
+          description: Рейс начат
+        '409':
+          $ref: '#/components/responses/Error'
   /vehicles/{id}/telemetry:
     get:
       summary: История телеметрии из MongoDB за период
-      security: [{ bearerAuth: [] }]
+      security:
+      - bearerAuth: []
       parameters:
-        - { $ref: '#/components/parameters/VehicleID' }
-        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
-        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
-      responses: { '200': { description: Точки телеметрии }, '400': { $ref: '#/components/responses/Error' } }
+      - $ref: '#/components/parameters/VehicleID'
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+      responses:
+        '200':
+          description: Точки телеметрии
+        '400':
+          $ref: '#/components/responses/Error'
   /incidents/{id}/case:
     post:
       summary: Создать карточку инцидента (проверка PostgreSQL, запись MongoDB)
-      security: [{ bearerAuth: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: integer, format: int64 } }]
-      responses: { '201': { description: Карточка создана }, '404': { $ref: '#/components/responses/Error' } }
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '201':
+          description: Карточка создана
+        '404':
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+    get:
+      summary: getCase
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    patch:
+      summary: updateCase
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+    delete:
+      summary: deleteCase
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /auth/register:
+    post:
+      summary: register
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                login:
+                  type: string
+                password:
+                  type: string
+  /auth/login:
+    post:
+      summary: login
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                login:
+                  type: string
+                password:
+                  type: string
+  /routes:
+    get:
+      summary: listRoutes
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      summary: createRoute
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                number:
+                  type: string
+                name:
+                  type: string
+  /routes/{id}:
+    get:
+      summary: getRoute
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    put:
+      summary: updateRoute
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                number:
+                  type: string
+                name:
+                  type: string
+                is_active:
+                  type: boolean
+    delete:
+      summary: deleteRoute
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /routes/{id}/stops:
+    get:
+      summary: routeStops
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    put:
+      summary: saveRouteStops
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                stop_ids:
+                  type: array
+                  items:
+                    type: integer
+  /routes/{id}/state:
+    get:
+      summary: routeState
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /stops:
+    get:
+      summary: listStops
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      summary: saveStop
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                latitude:
+                  type: number
+                longitude:
+                  type: number
+  /stop-points/near:
+    get:
+      summary: nearStopPoints
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+      - name: lon
+        in: query
+        required: true
+        schema:
+          type: number
+      - name: radius
+        in: query
+        required: false
+        schema:
+          type: number
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: number
+  /stop-points/{id}:
+    get:
+      summary: getStopPoint
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    put:
+      summary: setStopPointAttributes
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                attributes:
+                  type: object
+    delete:
+      summary: deleteStopPoint
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /route-profiles/{id}:
+    get:
+      summary: getRouteProfile
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    delete:
+      summary: deleteRouteProfile
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /auth/me:
+    get:
+      summary: me
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+  /analytics/telemetry-daily:
+    get:
+      summary: mongoReport
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+  /vehicles:
+    get:
+      summary: listVehicles
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+    post:
+      summary: createVehicle
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fleet_number:
+                  type: string
+                model:
+                  type: string
+  /trips:
+    get:
+      summary: listTrips
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: route_id
+        in: query
+        required: false
+        schema:
+          type: number
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: number
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: number
+    post:
+      summary: createTrip
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                route_id:
+                  type: integer
+                vehicle_id:
+                  type: integer
+                planned_start:
+                  type: string
+                  format: date-time
+                planned_end:
+                  type: string
+                  format: date-time
+  /trips/{id}:
+    get:
+      summary: getTrip
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /incidents:
+    get:
+      summary: listIncidents
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: trip_id
+        in: query
+        required: false
+        schema:
+          type: number
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: number
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: number
+  /incidents/{id}/resolve:
+    post:
+      summary: resolveIncident
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /telemetry:
+    post:
+      summary: recordTelemetry
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                vehicle_id:
+                  type: integer
+                trip_id:
+                  type: integer
+                ts:
+                  type: string
+                  format: date-time
+                latitude:
+                  type: number
+                longitude:
+                  type: number
+                speed_kmh:
+                  type: number
+  /trips/{id}/journal:
+    post:
+      summary: createJournal
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      summary: getJournal
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    delete:
+      summary: deleteJournal
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /trips/{id}/journal/events:
+    post:
+      summary: addJournalEvent
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                at:
+                  type: string
+                  format: date-time
+                type:
+                  type: string
+                stop_id:
+                  type: integer
+                delay_seconds:
+                  type: integer
+                note:
+                  type: string
+  /incidents/{id}/case/comments:
+    post:
+      summary: addCaseComment
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+  /incidents/{id}/case/close:
+    post:
+      summary: closeCase
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /stops/{id}:
+    put:
+      summary: saveStop
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                latitude:
+                  type: number
+                longitude:
+                  type: number
+  /vehicles/{id}:
+    patch:
+      summary: setVehicleStatus
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+  /trips/{id}/complete:
+    post:
+      summary: completeTrip
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /trips/{id}/cancel:
+    post:
+      summary: cancelTrip
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+  /stop-points:
+    post:
+      summary: createStopPoint
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                stop_id:
+                  type: integer
+                attributes:
+                  type: object
+  /route-profiles/{id}/stops:
+    put:
+      summary: setRouteStops
+      responses:
+        '200':
+          description: Success
+        default:
+          $ref: '#/components/responses/Error'
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                stops:
+                  type: array
+                  items:
+                    type: object
 components:
   securitySchemes:
-    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
-    VehicleID: { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
-    TripID: { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    VehicleID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    TripID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
   schemas:
     PositionInput:
       type: object
       additionalProperties: false
-      required: [latitude, longitude]
+      required:
+      - latitude
+      - longitude
       properties:
-        latitude: { type: number, minimum: -90, maximum: 90 }
-        longitude: { type: number, minimum: -180, maximum: 180 }
-        ts: { type: string, format: date-time }
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        ts:
+          type: string
+          format: date-time
     Error:
       type: object
-      required: [error]
+      required:
+      - error
       properties:
         error:
           type: object
-          required: [code, message]
+          required:
+          - code
+          - message
           properties:
-            code: { type: string, example: invalid_input }
-            message: { type: string }
+            code:
+              type: string
+              example: invalid_input
+            message:
+              type: string
   responses:
     Error:
       description: Ошибка в едином формате
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

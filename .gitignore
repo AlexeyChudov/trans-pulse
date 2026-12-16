@@ -1,3 +1,7 @@
 .env
 .DS_Store
 bin/
+deploy/.env
+results/current/
+results/benchmark/
+results/backups/

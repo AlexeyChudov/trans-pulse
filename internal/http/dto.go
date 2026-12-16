@@ -28,8 +28,8 @@ type vehicleStatusRequest struct {
 	Status string `json:"status"`
 }
 type vehiclePositionRequest struct {
-	Latitude  float64   `json:"latitude"`
-	Longitude float64   `json:"longitude"`
+	Latitude  *float64  `json:"latitude"`
+	Longitude *float64  `json:"longitude"`
 	Timestamp time.Time `json:"ts"`
 }
 
@@ -151,8 +151,8 @@ type telemetryRequest struct {
 	VehicleID int64     `json:"vehicle_id"`
 	TripID    int64     `json:"trip_id"`
 	Timestamp time.Time `json:"ts"`
-	Latitude  float64   `json:"latitude"`
-	Longitude float64   `json:"longitude"`
+	Latitude  *float64  `json:"latitude"`
+	Longitude *float64  `json:"longitude"`
 	SpeedKmh  float64   `json:"speed_kmh"`
 }
 

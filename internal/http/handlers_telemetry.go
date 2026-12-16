@@ -12,8 +12,12 @@ func (a *api) recordTelemetry(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	if req.Latitude == nil || req.Longitude == nil {
+		a.fail(w, r, domain.ErrInvalidInput)
+		return
+	}
 	p := domain.TelemetryPoint{VehicleID: req.VehicleID, TripID: req.TripID, Timestamp: req.Timestamp,
-		Latitude: req.Latitude, Longitude: req.Longitude, SpeedKmh: req.SpeedKmh}
+		Latitude: *req.Latitude, Longitude: *req.Longitude, SpeedKmh: req.SpeedKmh}
 	if err := a.Telemetry.Record(r.Context(), p); err != nil {
 		a.fail(w, r, err)
 		return

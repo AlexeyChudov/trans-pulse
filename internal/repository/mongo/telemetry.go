@@ -76,3 +76,19 @@ func (r *TelemetryRepository) History(ctx context.Context, vehicleID int64, from
 	}
 	return out, nil
 }
+
+func (r *TelemetryRepository) Daily(ctx context.Context) (any, error) {
+	pipeline := mongo.Pipeline{
+		{{Key: "$group", Value: bson.M{"_id": bson.M{"day": bson.M{"$dateTrunc": bson.M{"date": "$hour", "unit": "day", "timezone": "UTC"}}, "vehicle": "$vehicle_id"}, "points": bson.M{"$sum": "$count"}}}},
+		{{Key: "$group", Value: bson.M{"_id": "$_id.day", "vehicles": bson.M{"$sum": 1}, "points": bson.M{"$sum": "$points"}}}},
+		{{Key: "$sort", Value: bson.M{"_id": 1}}},
+	}
+	cur, e := r.coll.Aggregate(ctx, pipeline)
+	if e != nil {
+		return nil, e
+	}
+	defer cur.Close(ctx)
+	rows := []bson.M{}
+	e = cur.All(ctx, &rows)
+	return rows, e
+}

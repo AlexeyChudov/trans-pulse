@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -49,7 +50,15 @@ func (r *IncidentRepository) Get(ctx context.Context, id int64) (domain.Incident
 
 // Resolve закрывает только открытый инцидент (атомарный UPDATE с проверкой статуса).
 func (r *IncidentRepository) Resolve(ctx context.Context, id, userID int64, at time.Time) (domain.Incident, error) {
-	rows, err := r.pool.Query(ctx,
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Incident{}, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "SELECT set_config('app.user_id', $1, true)", fmt.Sprint(userID)); err != nil {
+		return domain.Incident{}, err
+	}
+	rows, err := tx.Query(ctx,
 		`UPDATE incidents SET status = 'RESOLVED', resolved_at = $3, resolved_by_user_id = $2
 		 WHERE id = $1 AND status = 'OPEN' RETURNING `+incidentCols,
 		id, userID, at)
@@ -60,5 +69,8 @@ func (r *IncidentRepository) Resolve(ctx context.Context, id, userID int64, at t
 	if err == pgx.ErrNoRows {
 		return domain.Incident{}, notFoundOrConflict(ctx, r.pool, "incidents", id, "инцидент уже закрыт")
 	}
-	return i, mapErr(err, domain.ErrInvalidInput)
+	if err != nil {
+		return i, mapErr(err, domain.ErrInvalidInput)
+	}
+	return i, tx.Commit(ctx)
 }

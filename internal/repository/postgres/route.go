@@ -110,3 +110,35 @@ func (r *RouteRepository) ListAllStops(ctx context.Context) ([]domain.Stop, erro
 		return s, err
 	})
 }
+func (r *RouteRepository) SaveStop(ctx context.Context, id int64, name string, lat, lon float64) (any, error) {
+	var e error
+	if id == 0 {
+		e = r.pool.QueryRow(ctx, `INSERT INTO stops(name,latitude,longitude) VALUES($1,$2,$3) RETURNING id`, name, lat, lon).Scan(&id)
+	} else {
+		e = r.pool.QueryRow(ctx, `UPDATE stops SET name=$2,latitude=$3,longitude=$4 WHERE id=$1 RETURNING id`, id, name, lat, lon).Scan(&id)
+	}
+	if e != nil {
+		return nil, mapErr(e, domain.ErrInvalidInput)
+	}
+	return map[string]any{"id": id, "name": name, "latitude": lat, "longitude": lon}, nil
+}
+func (r *RouteRepository) SaveRouteStops(ctx context.Context, id int64, ids []int64) error {
+	tx, e := r.pool.Begin(ctx)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback(ctx)
+	var found int64
+	if e = tx.QueryRow(ctx, `SELECT id FROM routes WHERE id=$1 FOR UPDATE`, id).Scan(&found); e != nil {
+		return mapErr(e, domain.ErrInvalidInput)
+	}
+	if _, e = tx.Exec(ctx, `DELETE FROM route_stops WHERE route_id=$1`, id); e != nil {
+		return e
+	}
+	for i, s := range ids {
+		if _, e = tx.Exec(ctx, `INSERT INTO route_stops(route_id,stop_id,sequence_no) VALUES($1,$2,$3)`, id, s, i+1); e != nil {
+			return mapErr(e, domain.ErrInvalidInput)
+		}
+	}
+	return tx.Commit(ctx)
+}
