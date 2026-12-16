@@ -1,0 +1,272 @@
+name: trans-pulse-rgr
+services:
+  postgres:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      REPLICATION_USER: ${REPLICATION_USER}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD}
+      APPLICATION_USER: ${APPLICATION_USER}
+      APPLICATION_PASSWORD: ${APPLICATION_PASSWORD}
+      ANALYST_USER: ${ANALYST_USER}
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD}
+    volumes:
+    - postgres_data:/var/lib/postgresql/data
+    - ./postgres/primary/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    command:
+    - postgres
+    - -c
+    - wal_level=replica
+    - -c
+    - max_wal_senders=10
+    - -c
+    - wal_keep_size=256MB
+  redis:
+    image: redis:7-alpine
+    command:
+    - sh
+    - -ec
+    - printf "user default on >%s ~* +@all\nuser app on >%s ~cache:* ~live:* +@read
+      +@write +eval +evalsha +ping +select +hello +client|setinfo\n" "$$REDIS_ADMIN_PASSWORD"
+      "$$REDIS_APP_PASSWORD" > /data/users.acl; chown redis:redis /data/users.acl;
+      chmod 600 /data/users.acl; exec docker-entrypoint.sh redis-server /usr/local/etc/redis/redis.conf
+      --aclfile /data/users.acl
+    volumes:
+    - redis_data:/data
+    - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - redis-cli --no-auth-warning -a ${REDIS_ADMIN_PASSWORD} ping | grep -q PONG
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_ADMIN_PASSWORD: ${REDIS_ADMIN_PASSWORD}
+      REDIS_APP_PASSWORD: ${REDIS_APP_PASSWORD}
+  migrate:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable&search_path=app,public
+    entrypoint:
+    - /usr/local/bin/goose
+    command:
+    - -dir
+    - /migrations
+    - up
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      mongo-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      HTTP_ADDR: :8080
+      DATABASE_URL: postgres://${APPLICATION_USER}:${APPLICATION_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable&search_path=app,public
+      MONGO_URI: mongodb://mongo1:27017,mongo2:27017,mongo3:27017/?replicaSet=rs0&w=majority&serverSelectionTimeoutMS=5000
+      MONGO_DB: ${MONGO_DB}
+      REDIS_URL: redis://app:${REDIS_APP_PASSWORD}@redis:6379/0
+      JWT_SECRET: ${JWT_SECRET}
+      DELAY_SECONDS: ${DELAY_SECONDS:-300}
+      TELEMETRY_SECONDS: ${TELEMETRY_SECONDS:-30}
+    ports:
+    - 127.0.0.1:8080:8080
+  seed:
+    profiles:
+    - seed
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      LAB3_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable&search_path=app,public
+    entrypoint:
+    - /usr/local/bin/trans-pulse-gen
+    command:
+    - --mode
+    - dev
+    - --seed
+    - '42'
+  create-admin:
+    profiles:
+    - bootstrap
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable&search_path=app,public
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    entrypoint:
+    - /usr/local/bin/trans-pulse-createadmin
+    command:
+    - -login
+    - ${ADMIN_LOGIN}
+  load-seed:
+    profiles:
+    - experiments
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      LAB3_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable&search_path=app,public
+    entrypoint:
+    - /usr/local/bin/trans-pulse-gen
+    command:
+    - --mode
+    - load
+    - --seed
+    - '42'
+  postgres-replica:
+    image: postgres:16-bookworm
+    entrypoint:
+    - /bin/sh
+    - /replica-entrypoint.sh
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      REPLICATION_USER: ${REPLICATION_USER}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD}
+      APPLICATION_USER: ${APPLICATION_USER}
+      APPLICATION_PASSWORD: ${APPLICATION_PASSWORD}
+      ANALYST_USER: ${ANALYST_USER}
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD}
+      PRIMARY_HOST: postgres
+    volumes:
+    - replica_data:/var/lib/postgresql/data
+    - ./postgres/replica/replica-entrypoint.sh:/replica-entrypoint.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -h 127.0.0.1 && test "$(psql -U ${POSTGRES_USER} -d ${POSTGRES_DB}
+        -Atc "select pg_is_in_recovery()")" = t
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  mongo1:
+    image: mongo:7
+    command:
+    - mongod
+    - --replSet
+    - rs0
+    - --bind_ip_all
+    volumes:
+    - mongo1_data:/data/db
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  mongo2:
+    image: mongo:7
+    command:
+    - mongod
+    - --replSet
+    - rs0
+    - --bind_ip_all
+    volumes:
+    - mongo2_data:/data/db
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  mongo3:
+    image: mongo:7
+    command:
+    - mongod
+    - --replSet
+    - rs0
+    - --bind_ip_all
+    volumes:
+    - mongo3_data:/data/db
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  mongo-init:
+    image: mongo:7
+    depends_on:
+      mongo1:
+        condition: service_healthy
+      mongo2:
+        condition: service_healthy
+      mongo3:
+        condition: service_healthy
+    volumes:
+    - ./mongo/init-replica.js:/init.js:ro
+    entrypoint:
+    - mongosh
+    - --host
+    - mongo1
+    - --quiet
+    - /init.js
+  swagger:
+    image: swaggerapi/swagger-ui:v5.18.2
+    environment:
+      SWAGGER_JSON: /spec/openapi.yaml
+    volumes:
+    - ../docs/api/openapi.yaml:/spec/openapi.yaml:ro
+    ports:
+    - 127.0.0.1:8081:8080
+  gps-emulator:
+    profiles:
+    - demo
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      ADMIN_LOGIN: ${ADMIN_LOGIN}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    entrypoint:
+    - /usr/local/bin/gps-emulator
+volumes:
+  postgres_data: null
+  redis_data: null
+  replica_data: null
+  mongo1_data: null
+  mongo2_data: null
+  mongo3_data: null

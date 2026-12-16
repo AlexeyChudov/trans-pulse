@@ -1,0 +1,5 @@
+Go syntax: gofmt parsed all Go files
+Bash syntax: checked scripts/*.sh
+YAML: parsed compose and OpenAPI
+Go test: blocked by local Go 1.23.2; project requires 1.26
+Docker: unavailable; runtime unverified
